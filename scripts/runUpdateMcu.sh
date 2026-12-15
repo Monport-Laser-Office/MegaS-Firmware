@@ -102,6 +102,39 @@ if [ "$PRINT_URL" -eq 1 ]; then
     exit 0
 fi
 
+# ---------------------------------------------------------------------------
+# DNS 劫持修复：部分设备把 raw.githubusercontent.com 解析到 0.0.0.0
+# 固定 GitHub raw 的 IP，避免测速误判 + 下载 Connection refused
+# 幂等：已存在正确条目则跳过；存在旧的 0.0.0.0 条目先移除再写入
+# ---------------------------------------------------------------------------
+RAW_IP="185.199.108.133"
+RAW_HOST="raw.githubusercontent.com"
+if command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
+    _HOSTS_FIX_NEEDED=0
+    if grep -q "^[^#]*[[:space:]]${RAW_HOST}\([[:space:]]\|$\)" /etc/hosts 2>/dev/null; then
+        grep -q "^${RAW_IP}[[:space:]]\+${RAW_HOST}\([[:space:]]\|$\)" /etc/hosts 2>/dev/null || _HOSTS_FIX_NEEDED=1
+    else
+        _HOSTS_FIX_NEEDED=1
+    fi
+    if [ "$_HOSTS_FIX_NEEDED" -eq 1 ]; then
+        sudo -n sh -c '
+            grep -v "[[:space:]]raw.githubusercontent.com\([[:space:]]\|$\)" /etc/hosts > /etc/hosts.mcuota.new 2>/dev/null || cp /etc/hosts /etc/hosts.mcuota.new
+            printf "%s\n" "185.199.108.133 raw.githubusercontent.com" >> /etc/hosts.mcuota.new
+            cat /etc/hosts.mcuota.new > /etc/hosts
+            rm -f /etc/hosts.mcuota.new
+        ' 2>/dev/null
+        if grep -q "^${RAW_IP}[[:space:]]\+${RAW_HOST}\([[:space:]]\|$\)" /etc/hosts 2>/dev/null; then
+            echo "[runUpdate] DNS fix: /etc/hosts 已固定 $RAW_HOST -> $RAW_IP"
+        else
+            echo "[runUpdate] WARN: /etc/hosts 写入失败，下载可能因 DNS 劫持失败"
+        fi
+    else
+        echo "[runUpdate] DNS fix: /etc/hosts 已有正确 $RAW_HOST 映射，跳过"
+    fi
+else
+    echo "[runUpdate] WARN: 无免密 sudo，跳过 DNS fix（DNS 劫持时下载会失败）"
+fi
+
 TARGET_DIR="/home/cat/pub"
 TMP_DIR="/tmp/update_tmp"
 ZIP_PATH="$TMP_DIR/$ZIP_NAME"
