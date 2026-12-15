@@ -65,13 +65,10 @@ esac
 # ---------------------------------------------------------------------------
 # 固件源地址：直接写整条 URL，不做 owner/repo/branch 拼接
 #   换仓库时只需改下面对应分支里的 3 条 URL（+ SHA 自动取 $URL.sha256）
-#   MCU 包固定 1.0.0.4（唯一交付版本）；SOC 包仅用于 DRY-RUN 链路验证
+#   MCU 版本不做白名单限制，任意 <ver> 均拼出 packages/mcu/<ver>/Firmware-MegaS-MCU-<ver>.zip
+#   （是否存在由下载环节判定；仓库当前有 1.0.0.4 / 1.0.0.5）
 # ---------------------------------------------------------------------------
 if [ "$MCU_MODE" -eq 1 ]; then
-    case "$VERSION" in
-        1.0.0.4|1.0.0.5) ;;
-        *) echo "Progress: -2 - 不支持的 MCU 版本 $VERSION（仅 1.0.0.4 / 1.0.0.5）"; exit 1 ;;
-    esac
     PKG_DIR="packages/mcu/$VERSION"
     ZIP_NAME="Firmware-MegaS-MCU-$VERSION.zip"
     DOWNLOAD_URL="https://raw.githubusercontent.com/Monport-Laser-Office/MegaS-Firmware/main/packages/mcu/$VERSION/Firmware-MegaS-MCU-$VERSION.zip"
