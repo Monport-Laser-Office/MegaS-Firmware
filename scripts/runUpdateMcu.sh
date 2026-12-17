@@ -103,6 +103,29 @@ if [ "$PRINT_URL" -eq 1 ]; then
 fi
 
 # ---------------------------------------------------------------------------
+# 单次升级日志：/home/cat/mcu_ota_log/<版本>_<NTP时间>.log
+#   - 目录不存在则创建，属主 cat:cat（脚本以 root 跑，避免 cat 读不了）
+#   - 终端输出全部 tee 进该日志（deploy_mcu.sh 的 log() 也走 stdout，一并落盘）
+#   - 文件名时间取 NTP 同步后的 date（设备 RTC 会回退，必须用系统同步时间）
+# ---------------------------------------------------------------------------
+LOG_DIR="/home/cat/mcu_ota_log"
+if mkdir -p "$LOG_DIR" 2>/dev/null; then
+    _NTP_TS=$(date '+%Y%m%d_%H%M%S')       # 系统时钟已由 ntp 同步
+    _SYNC=$(timedatectl show -p SystemClockSynchronized --value 2>/dev/null || echo unknown)
+    RUN_LOG="$LOG_DIR/MCU_${VERSION}_${_NTP_TS}.log"
+    : > "$RUN_LOG" 2>/dev/null
+    chown cat:cat "$LOG_DIR" "$RUN_LOG" 2>/dev/null || true
+    chmod 755 "$LOG_DIR" 2>/dev/null || true
+    chmod 644 "$RUN_LOG" 2>/dev/null || true
+    exec > >(tee -a "$RUN_LOG") 2>&1
+    echo "[runUpdate] 单次升级日志: $RUN_LOG"
+    echo "[runUpdate] 记录时间(NTP): $(date '+%F %T %Z')  clock_sync=$_SYNC"
+else
+    echo "[runUpdate] WARN: 无法创建日志目录 $LOG_DIR，本次不落盘"
+    RUN_LOG=""
+fi
+
+# ---------------------------------------------------------------------------
 # DNS 劫持修复：部分设备把 raw.githubusercontent.com 解析到 0.0.0.0
 # 固定 GitHub raw 的 IP，避免测速误判 + 下载 Connection refused
 # 幂等：已存在正确条目则跳过；存在旧的 0.0.0.0 条目先移除再写入
@@ -367,14 +390,15 @@ cleanup_and_exit() {
     done
     rm -f "$LOCK_FILE"
     # -----------------------------------------------------------------------
-    # 强制重启（成功/失败都重启，覆盖所有 cleanup_and_exit 出口）
+    # 重启系统（成功/失败都重启，覆盖所有 cleanup_and_exit 出口）
     #   目的：部分镜像升级后 Core/Device 无法拉起，靠整机重启恢复。
-    # ⚠️ reboot -f 等同 systemctl --force reboot，可能触发
-    #    "Kernel panic - Attempted to kill init!"， watchdog 一般会自动恢复。
+    # ⚠️ 2026-12-16 实测：reboot -f 在本机触发内核 Oops
+    #    (sys_reboot+0x194, Oops: 96000047)，概率性重启失败、uptime 不归零。
+    #    改回普通 reboot 走完整 shutdown，稳定可靠。
     # -----------------------------------------------------------------------
     if [ "${MCU_MODE:-0}" -eq 1 ]; then
-        echo "[runUpdate] cleanup code=$code，强制重启系统 (reboot -f)..."
-        sudo -n reboot -f
+        echo "[runUpdate] cleanup code=$code，重启系统 (reboot)..."
+        sudo -n reboot
     fi
     if [ "$code" -eq 0 ] && [ "$reboot_flag" = "reboot" ]; then
         echo "[DRY-RUN] 本应 reboot，已由强制重启处理"
